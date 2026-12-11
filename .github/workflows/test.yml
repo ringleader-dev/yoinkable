@@ -26,7 +26,7 @@ jobs:
         include:
           # 3.9 is the oldest Python the README supports. GitHub has no 3.9
           # build for its Apple-silicon macOS runners, so macOS runs 3.13 only.
-          - { os: ubuntu-latest, python: "3.9" }
+          - { os: ubuntu-24.04, python: "3.9" }  # no 3.9 build for Ubuntu 26.04
           - { os: ubuntu-latest, python: "3.13" }
           - { os: macos-latest, python: "3.13" }
     steps:
