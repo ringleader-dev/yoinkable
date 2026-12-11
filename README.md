@@ -134,6 +134,7 @@ Ringleader's brand files and design tokens, all drawn inline. It follows your sy
 | `~/.config/gh/hosts.yml` | Whether `oauth_token:` is in the file | File or keychain |
 | `~/.gnupg`, `~/.password-store`, `~/.local/share/keyrings`, `~/.config/op` | Presence and key file count | Count |
 | `~/.claude.json`, `~/.claude/.credentials.json`, `~/.codex/auth.json`, `~/.mcp-auth/**/*tokens.json`, Claude Desktop, Continue, aider, Goose, Gemini CLI and Cursor config files | JSON key names whose names look like credentials and whose values are literal strings | The key paths, never the values |
+| `.claude/settings.json`, `.claude/settings.local.json`, `.cursor/mcp.json` and `.vscode/mcp.json`, in your home directory and in every project the walk reaches, and every `.mcp.json` | JSON key names whose names look like credentials and whose values are literal strings; token-shaped strings, such as a token saved in a permission rule | The key paths and counts per token type, never the values |
 | `~/.ringleader/state.db`, `~/.ringleader/login-snapshots` | Presence; whether snapshot fields hold `${secret:…}` references or literal values | Presence and a count |
 | Shell startup files, shell and REPL history files | Exported variables with credential-like names; lines holding token-shaped strings | Variable names with the value's length and type; counts per token type |
 | The current environment (only when scanning your own home) | Variable names, and whether `SSH_AUTH_SOCK` is set | Names, and that an SSH agent is running |
@@ -151,6 +152,8 @@ A report with no findings does not mean there is nothing to find. These are the 
   and build output, and also common names such as `go`, `pkg`, `build`, `dist`, `target`,
   `vendor`, `.local` and `Library`. A `.env` file in `~/go/src/app/` is not found. The report's
   notes say how many directories were skipped and which names came up most.
+  The exception is the settings and MCP files listed above in `.claude`, `.cursor` and `.vscode`
+  folders, which are read wherever the walk finds the folder. Nothing else in those folders is.
 - **Tools it has no entry for.** A credential file is found by name only if its tool is in the
   table above. Anything else is found only if its contents match a known token format.
 - **Which keys your SSH agent holds.** The report says an agent is running. It does not list
