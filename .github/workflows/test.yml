@@ -1,0 +1,44 @@
+# Runs yoinkable's tests on every pull request to main. The ruleset on main
+# requires all three jobs, so a change that fails them cannot be merged.
+#
+# Locked down on purpose, because this repo is public and anyone can open a PR:
+# - pull_request, never pull_request_target, so a fork's code runs without
+#   secrets and with a read-only token; outside contributors' runs also wait
+#   for a maintainer's approval (a repo setting).
+# - The token can only read the repo, and checkout leaves no credentials behind.
+# - Only GitHub's own actions, pinned to full commit SHAs (the repo requires it).
+name: Test
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: tests (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # 3.9 is the oldest Python the README supports. GitHub has no 3.9
+          # build for its Apple-silicon macOS runners, so macOS runs 3.13 only.
+          - { os: ubuntu-latest, python: "3.9" }
+          - { os: ubuntu-latest, python: "3.13" }
+          - { os: macos-latest, python: "3.13" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+
+      # PromiseTests check the source itself: no network imports, only the
+      # standard library, one subprocess call, writes only through write_private.
+      - name: Run the tests
+        run: python -I -m unittest -v
