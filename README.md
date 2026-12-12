@@ -7,6 +7,9 @@ agent running as you could read. It checks the places well-known tools keep cred
 searches the rest of your home directory for files that look like one. It prints where each one
 is and what kind of thing it is. It never prints the value.
 
+Encrypting a credential does not keep it from an agent that runs as you: an agent that wants
+your GitHub token just runs `gh auth token`, and endpoint security software does not flag it.
+
 It is about 1,500 lines and uses only the Python standard library. It makes no network calls,
 runs one program (`ssh-keygen`), and writes no file unless you ask for one.
 
@@ -77,46 +80,8 @@ can make a folder with a fake `.env` in it and see exactly what a report says.
   as yours. `--report` writes it to a new file that only you can read. It refuses a path
   where something already exists, and it cannot be combined with `--full` or `--json`.
   `yoinkable-report.md` and `yoinkable-report.html` are in this folder's `.gitignore`.
-
-## Why it exists
-
-Encrypting a credential does not keep it from an agent that runs as you, because the tool that
-stores it decrypts it for any program running as you. An agent that wants your GitHub token runs
-`gh auth token`. One that
-wants Google Cloud runs `gcloud auth print-access-token`. One that wants Azure runs `az account
-get-access-token`. None of those trips endpoint security, which is tuned for programs that dump
-the keychain or copy browser databases, and not for a process reading your own dotfiles.
-
-This tool shows you that surface, so you can rotate what should not be there, move what belongs
-in a password manager, delete what is stale, and decide which credentials should live somewhere
-an agent's machine cannot reach at all.
-
-## What it reports
-
-Findings are grouped into four tiers.
-
-| Tier | Meaning |
-|---|---|
-| Plain text on disk, live | A process running as you reads it as a file. Cloud CLI refresh tokens, SSH keys without a passphrase, `.env` files, tokens typed into shell history, API keys in AI tool configuration, service-account JSONs, recovery material in Downloads. |
-| Protected by a tool or encryption, still usable | Something decrypts it for you on request: a token in the keychain behind `gh`, a passphrased SSH key, a key loaded in your SSH agent, a browser's password store, a Ringleader session file. |
-| Stale, worth deleting | Loose key files older than a year outside `~/.ssh` that have a passphrase or could not be tested. One without a passphrase stays in the first tier. |
-| Checked, nothing to act on, or not opened by design | Configuration that holds references instead of values, and the two stores the tool refuses to open. |
-
-The report ends with up to six first actions derived from what was found.
-
-The default output is the one-page Markdown summary: the counts, the first actions, and one
-table row per kind of finding with up to three example paths. `--full` prints every finding
-with its size, date and mode instead. Both say the same thing.
-
-When the `--report` path ends in `.html` or `.htm`, the file is one self-contained web page
-instead. It has the same counts, first actions and tables, and each row opens to list every
-finding of that kind with its size, date and mode, so you get the summary and the full list
-in one file. It also lists the fourth tier, which the Markdown summary only counts. The page
-has no script and loads nothing from anywhere: its Content-Security-Policy refuses every
-outside request, and every name read from your disk is escaped, so a file named like
-markup shows up as text. It carries Yoinkable's logo ([`logo.svg`](logo.svg), a robot
-arm lifting a key out of a terminal folder) and the Ringleader logo and colors, from
-Ringleader's brand files and design tokens, all drawn inline. It follows your system's light or dark setting and prints with every row expanded.
+- **Read the report before you share it.** A short password typed where a name belongs can
+  still be printed.
 
 ## Every path it opens, and why
 
@@ -171,24 +136,6 @@ exist and that any process running as you can read them, which is the only fact 
 
 Both are deliberate. A tool that did either would be harder to trust and would tell you nothing
 you did not already know.
-
-## Reading the report
-
-Treat every item in the first tier as something to rotate, move or delete this week. The second
-tier is the list of things you cannot fix with file permissions: the fix for a token behind `gh`
-or `gcloud` is to log out when you are not using the tool, or to keep the credential off the
-laptop entirely. The third tier is housekeeping.
-
-Read the report before you share it. A name that comes out of a file (a host, a profile, a JSON
-key, a variable) is printed only when it looks like a name, and is counted when it does not: "2
-not printed because it does not look like a name". That check looks at shape. It withholds
-anything in a known token format, long hex strings, and long runs that mix upper case, lower case
-and digits. A file written by hand that puts a short, word-like password where a host name
-belongs can still get it printed.
-
-A finding is a pointer, not a verdict. The tool reads names and shapes, so a test fixture with
-a realistic-looking token lands in the fourth tier with a note, and a real token in a file named
-`example.txt` would too. Open the file and decide.
 
 ## Tests
 
