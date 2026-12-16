@@ -310,6 +310,16 @@ SENSITIVE_NAME_RE = re.compile(
 # Names the pattern above catches that are not what it is looking for.
 NOT_SENSITIVE_NAME_RE = re.compile(r"(?i)statement of work|\bsow\b|invoice|receipt|installer|1password(?!.*emergency)|tokenizer|\.app$")
 
+# The settings and MCP files in an AI tool's project folder, keyed by the folder's name. The walk
+# skips these folders with the rest of PRUNE_DIRS and keeps their paths, and scan_tool_settings
+# reads these files and nothing else in them. A project's .mcp.json is not in a skipped folder,
+# so the walk itself sends it to the same check.
+TOOL_SETTINGS_FILES = {
+    ".claude": (("settings.json", "Claude Code"), ("settings.local.json", "Claude Code")),
+    ".cursor": (("mcp.json", "Cursor"),),
+    ".vscode": (("mcp.json", "VS Code"),),
+}
+
 # Directories whose credential files have their own scanner, so the general walk reports neither
 # their JSON files nor their token-shaped strings a second time. gcloud's logs are not excluded:
 # they are a leak of their own.
@@ -368,6 +378,8 @@ class Context:
     home_dev: object = None
     other_volume_skipped: int = 0
     denied: list[str] = field(default_factory=list)
+    # .claude, .cursor and .vscode folders the walk skipped by name, for scan_tool_settings.
+    tool_dirs: list[Path] = field(default_factory=list)
 
     def stat(self, p):
         """``os.stat`` that returns None when the path cannot be examined, and records a refusal.
@@ -865,6 +877,59 @@ def scan_ai_tools(ctx: Context) -> None:
             ctx.add(TIER_INFO, "Ringleader", snaps, "config snapshots hold ${secret:name} references only", "")
 
 
+def report_tool_settings(ctx: Context, p: Path, tool: str) -> None:
+    """Literal credentials in an AI tool's settings or MCP file: key paths, and counts of token-shaped values.
+
+    A key path finds a literal value under a credential-like name, such as an MCP server's env
+    block. The token count finds a value with no such name, such as a permission rule that saved
+    a command with a token in it, or an Authorization header.
+    """
+    text = read_text(p, MAX_JSON_BYTES)
+    if not text:
+        return
+    try:
+        d = json.loads(text)
+    except ValueError:
+        d = None
+    paths = json_key_paths(d) if isinstance(d, (dict, list)) else []
+    counts = token_type_counts(text)
+    if not paths and not counts:
+        return
+    parts = []
+    if paths:
+        parts.append(f"{len(paths)} setting(s) carry a literal token or key: {listing(paths[:6], safe_label)}")
+    if counts:
+        parts.append(f"token-shaped values: {fmt_counts(counts)}")
+    ctx.add(TIER_PLAINTEXT, tool, p, "; ".join(parts), stat_line(p),
+            "Rotate it and take it out of the file. Any agent working in this folder can read the file.")
+
+
+def scan_tool_settings(ctx: Context) -> None:
+    """Settings and MCP files in the .claude, .cursor and .vscode folders the walk skipped.
+
+    Runs after scan_files, whose walk collects the folders. ~/.cursor/mcp.json is left to
+    scan_ai_tools. A folder that is a symlink is not followed, the same as in the walk.
+    """
+    for d in ctx.tool_dirs:
+        if d == ctx.home / ".cursor" or os.path.islink(d) or skip_directory(ctx, str(d)):
+            continue
+        for name, tool in TOOL_SETTINGS_FILES[d.name]:
+            p = d / name
+            try:
+                st = os.lstat(p)
+            except PermissionError:
+                ctx.denied.append(clean(display(p, ctx.home)))
+                continue
+            except OSError:
+                continue
+            if not stat.S_ISREG(st.st_mode):
+                continue
+            if is_dataless(st):
+                ctx.dataless_skipped += 1
+                continue
+            report_tool_settings(ctx, p, tool)
+
+
 def scan_shell(ctx: Context) -> None:
     for rel in (".zshrc", ".zprofile", ".zshenv", ".bash_profile", ".bashrc", ".profile", ".config/fish/config.fish", ".envrc"):
         p = ctx.home / rel
@@ -942,6 +1007,8 @@ def walk(ctx: Context, roots=None):
             for d in dirnames:
                 if d in PRUNE_DIRS or d.startswith(".Trash") or d.endswith(".app"):
                     ctx.pruned[d] = ctx.pruned.get(d, 0) + 1
+                    if d in TOOL_SETTINGS_FILES:
+                        ctx.tool_dirs.append(Path(dirpath) / d)
                 elif not skip_directory(ctx, os.path.join(dirpath, d)):
                     keep.append(d)
             dirnames[:] = keep
@@ -1001,6 +1068,9 @@ def scan_files(ctx: Context) -> None:
             if private_key_header(p):
                 report_private_key(ctx, p, "loose key file")
                 continue
+        if name == ".mcp.json":
+            report_tool_settings(ctx, p, "Claude Code")
+            continue
         if covered(rel):
             continue
         if suffix == ".json":
@@ -1472,7 +1542,8 @@ def render_json(ctx: Context) -> str:
     return json.dumps(doc, indent=2)
 
 
-SCANNERS = (scan_ssh, scan_cloud_clis, scan_ai_tools, scan_shell, scan_files, scan_sensitive_names, scan_ai_logs, scan_presence)
+SCANNERS = (scan_ssh, scan_cloud_clis, scan_ai_tools, scan_shell, scan_files, scan_tool_settings, scan_sensitive_names, scan_ai_logs,
+            scan_presence)
 
 
 def run(home: Path, native: bool, show_progress: bool = False) -> Context:
@@ -1496,7 +1567,8 @@ def run(home: Path, native: bool, show_progress: bool = False) -> Context:
         names = ", ".join(f"{clean(name)} ({n})" for name, n in top[:8]) + (f" and {len(top) - 8} other names" if len(top) > 8 else "")
         skipped = sum(ctx.pruned.values())
         ctx.notes.append(f"The file walk skipped {skipped} {'directory' if skipped == 1 else 'directories'} by name: {names}. Known credential files in tool "
-                         "directories such as ~/.aws are still checked. Anything else inside a skipped directory is not in this report.")
+                         "directories such as ~/.aws are still checked, and so are the settings and MCP files in every .claude, .cursor "
+                         "and .vscode folder. Anything else inside a skipped directory is not in this report.")
     if ctx.denied:
         paths = sorted(set(ctx.denied))
         ctx.notes.append(f"Permission was refused for {len(paths)} path(s), so they were not checked: {', '.join(paths[:8])}"

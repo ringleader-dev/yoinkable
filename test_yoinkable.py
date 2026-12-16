@@ -257,7 +257,7 @@ class NameTests(unittest.TestCase):
 
 # Made-up secrets for files that are malformed or written by hand. Each mixes cases and digits
 # over 20 characters, the way a generated credential does.
-HOSTILE = tuple(f"Hx{i:02d}q7Zk2Lm9Wp4Rt6Yv8Nb3" for i in range(20))
+HOSTILE = tuple(f"Hx{i:02d}q7Zk2Lm9Wp4Rt6Yv8Nb3" for i in range(21))
 
 
 def seed_hostile_home(home: Path) -> None:
@@ -286,6 +286,8 @@ def seed_hostile_home(home: Path) -> None:
     (home / ".ssh/id_x.pub").write_text(f"ssh-ed25519 AAAA {h[18]}\n")
     (home / ".mcp-auth").mkdir()
     (home / ".mcp-auth/a_tokens.json").write_text(json.dumps({h[19]: "x", "access_token": "y"}))
+    (home / "proj/.claude").mkdir()
+    (home / "proj/.claude/settings.local.json").write_text(json.dumps({"env": {h[20] + "_TOKEN": "longenoughvalue"}}))
 
 
 def seed_home(home: Path) -> None:
@@ -325,6 +327,18 @@ def seed_home(home: Path) -> None:
     (home / "proj/build/.env").write_text(f"API_KEY={FAKE_OPENAI}\n")
     (home / "mnt").mkdir()
     (home / "mnt/.env").write_text(f"API_KEY={FAKE_OPENAI}\n")
+    # AI tool settings in a project, which the walk skips by name, and one in the home directory.
+    (home / "proj/.claude").mkdir()
+    (home / "proj/.claude/settings.local.json").write_text(json.dumps({"permissions": {"allow": [f"Bash(gh auth login --with-token {FAKE_GITHUB})"]}}))
+    (home / "proj/.claude/settings.json").write_text(json.dumps({"permissions": {"allow": ["Bash(ls)"]}, "apiKeyHelper": "~/bin/key.sh"}))
+    (home / "proj/.mcp.json").write_text(json.dumps({"mcpServers": {"linear": {"env": {"LINEAR_API_KEY": FAKE_LINEAR}}}}))
+    (home / "proj/.vscode").mkdir()
+    (home / "proj/.vscode/mcp.json").write_text(json.dumps({"servers": {"gh": {"headers": {"Authorization": f"Bearer {FAKE_GITHUB}"}}}}))
+    (home / "proj/.vscode/settings.json").write_text(json.dumps({"x.token": FAKE_OPENAI}))
+    (home / "proj/.cursor").mkdir()
+    (home / "proj/.cursor/mcp.json").write_text(json.dumps({"mcpServers": {"s": {"env": {"API_KEY": "${env:API_KEY}"}}}}))
+    (home / ".claude").mkdir()
+    (home / ".claude/settings.json").write_text(json.dumps({"env": {"ANTHROPIC_API_KEY": FAKE_ANTHROPIC}}))
     (home / ".ssh").mkdir(mode=0o700)
     if shutil.which("ssh-keygen"):
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(home / ".ssh/id_open"), "-C", "open-test"], check=True)
@@ -675,6 +689,20 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(f.tier, oak.TIER_PLAINTEXT)
         self.assertIn("mcpServers.s.env.LINEAR_API_KEY", f.summary)
 
+    def test_ai_tool_settings_in_projects_and_home(self):
+        found = {f.path: f for f in self.by_cat["Claude Code"] + self.by_cat.get("VS Code", []) + self.by_cat.get("Cursor", [])}
+        local = found["~/proj/.claude/settings.local.json"]
+        self.assertEqual(local.tier, oak.TIER_PLAINTEXT)
+        self.assertIn("token-shaped values: 1 GitHub", local.summary)
+        self.assertIn("1 setting(s) carry a literal token or key: mcpServers.linear.env.LINEAR_API_KEY", found["~/proj/.mcp.json"].summary)
+        self.assertIn("GitHub", found["~/proj/.vscode/mcp.json"].summary)
+        self.assertIn("env.ANTHROPIC_API_KEY", found["~/.claude/settings.json"].summary)
+        # A file with no literal value, a reference, and a file the scanner does not read.
+        self.assertNotIn("~/proj/.claude/settings.json", found)
+        self.assertNotIn("~/proj/.cursor/mcp.json", found)
+        self.assertNotIn("~/proj/.vscode/settings.json", found)
+        self.assertEqual(len([f for f in self.ctx.findings if f.path == "~/proj/.mcp.json"]), 1)
+
     def test_shell_history_and_rc(self):
         self.assertIn("GitHub", self.by_cat["shell history"][0].summary)
         rc = self.by_cat["shell startup file"][0]
@@ -782,6 +810,7 @@ class HostileInputTests(unittest.TestCase):
         self.assertIn("fields: tokens; 1 not printed", summary["Codex"])
         self.assertIn("access_token; 1 not printed", summary["MCP remote proxy"])
         self.assertIn("1 MCP server setting(s) carry a literal token or key: 1 not printed", summary["Claude Code"])
+        self.assertIn("1 setting(s) carry a literal token or key: 1 not printed", summary["Claude Code"])
         self.assertIn("literal credential field(s): 1 not printed", summary["Cursor"])
         self.assertIn("public key comment not printed", self.by_cat["ssh key"][0].detail)
 
