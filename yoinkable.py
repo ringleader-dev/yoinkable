@@ -308,7 +308,16 @@ SENSITIVE_NAME_RE = re.compile(
     r"client_secret|service[ _-]?account"
 )
 # Names the pattern above catches that are not what it is looking for.
-NOT_SENSITIVE_NAME_RE = re.compile(r"(?i)statement of work|\bsow\b|invoice|receipt|installer|1password(?!.*emergency)|tokenizer|\.app$")
+NOT_SENSITIVE_NAME_RE = re.compile(r"(?i)statement of work|statement of information|designation|\bsow\b|invoice|receipt|installer|1password(?!.*emergency)|tokenizer|\.app$")
+# The folders searched for sensitive file names, each with the advice for a bank statement found
+# there. Downloads and the desktop are where such files land by accident; Documents and iCloud
+# Drive are where people keep their records, so moving it "into your records" is no advice there.
+SENSITIVE_NAME_FOLDERS = (
+    ("Downloads", "Move it out of Downloads into your records, or delete it."),
+    ("Desktop", "Move it off your desktop into your records, or delete it."),
+    ("Documents", "Delete it if you no longer need it."),
+    ("Library/Mobile Documents/com~apple~CloudDocs", "Delete it if you no longer need it."),
+)
 
 # The settings and MCP files in an AI tool's project folder, keyed by the folder's name. The walk
 # skips these folders with the rest of PRUNE_DIRS and keeps their paths, and scan_tool_settings
@@ -1126,8 +1135,8 @@ def scan_files(ctx: Context) -> None:
 
 
 def scan_sensitive_names(ctx: Context) -> None:
-    roots = [ctx.home / d for d in ("Downloads", "Desktop", "Documents", "Library/Mobile Documents/com~apple~CloudDocs") if ctx.is_dir(ctx.home / d) and not skip_directory(ctx, str(ctx.home / d))]
-    for root in roots:
+    roots = [(ctx.home / d, advice) for d, advice in SENSITIVE_NAME_FOLDERS if ctx.is_dir(ctx.home / d) and not skip_directory(ctx, str(ctx.home / d))]
+    for root, records_advice in roots:
         base = len(root.parts)
         for dirpath, dirnames, filenames in os.walk(root):
             dirnames[:] = [d for d in dirnames if d not in PRUNE_DIRS and not d.endswith(".app")
@@ -1140,7 +1149,7 @@ def scan_sensitive_names(ctx: Context) -> None:
                 if SENSITIVE_NAME_RE.search(f):
                     p = Path(dirpath) / f
                     if re.search(r"(?i)statement|checking|savings|wire", f):
-                        what, action = "name suggests a bank statement or account details", "Move it out of Downloads into your records, or delete it."
+                        what, action = "name suggests a bank statement or account details", records_advice
                     else:
                         what, action = "name suggests recovery material or a credential file", "Move it into your password manager or delete it."
                     ctx.add(TIER_PLAINTEXT, "sensitive file name", p, what, stat_line(p), action)

@@ -309,6 +309,11 @@ def seed_home(home: Path) -> None:
     (home / ".ringleader/login-snapshots/2026-01-01/a.yaml").write_text("spec:\n  token: ${secret:gh/token}\n  Authorization: Bearer ${secret:linear/key}\n")
     (home / "Downloads/Statement of Work - draft.docx").write_text("x")
     (home / "Downloads/checking-2026.csv").write_text("DATE,AMOUNT\n")
+    (home / "Documents/Company").mkdir(parents=True)
+    (home / "Documents/Company/savings-2025.pdf").write_text("x")
+    (home / "Documents/Company/Statement and Designation by Foreign Corporation.pdf").write_text("x")
+    (home / "Documents/Company/Third Party Designation Statement.pdf").write_text("x")
+    (home / "Documents/Company/Statement of Information.pdf").write_text("x")
     (home / ".kube").mkdir()
     (home / ".kube/config").write_text("contexts:\n- context:\n    cluster: a\n  name: a\n- context:\n    cluster: b\n  name: b\nusers:\n- name: a\n  user:\n    token: " + FAKE_JWT + "\n")
     (home / "old-server.pem").write_text("-----BEGIN RSA PRIVATE KEY-----\nnotarealkey\n-----END RSA PRIVATE KEY-----\n")
@@ -676,6 +681,10 @@ class ScanTests(unittest.TestCase):
         self.assertIn("password manager", names["Backup-codes.txt"].action)
         self.assertIn("records", names["checking-2026.csv"].action)
         self.assertNotIn("Statement of Work - draft.docx", names)
+        self.assertIn("savings-2025.pdf", names)
+        self.assertNotIn("Downloads", names["savings-2025.pdf"].action)
+        for legal in ("Statement and Designation by Foreign Corporation.pdf", "Third Party Designation Statement.pdf", "Statement of Information.pdf"):
+            self.assertNotIn(legal, names)
         self.assertTrue(any("service-account" in f.summary for f in self.by_cat["credential JSON"]))
 
     def test_kube_contexts_and_inline_token(self):
